@@ -1,43 +1,93 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-//TODO: не для прода. Проксировать в nginx
-export default defineConfig({
-  plugins: [vue()],
-  server: {
-    host: true,
-    allowedHosts: true,
-    hmr: {
-      protocol: 'ws',
-      host: 'localhost',
-    },
-    proxy: {
-      '/api/user': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/user/, '')
-      },
-      '/api/messages': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/messages/, '')
-      },
-      '/api/files': {
-        target: 'http://127.0.0.1:8086',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/files/, '')
-      },
-      '/api/stickers': {
-        target: 'http://127.0.0.1:8087',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/stickers/, '')
-      },
-      // Отдельный path, чтобы не пересекаться с HMR Vite
-      // browser → /messages-ws → 127.0.0.1:8085/ws
-      '/messages-ws': {
-        target: 'http://127.0.0.1:8085',
-        changeOrigin: true,
-        ws: true,
-        rewrite: (path) => path.replace(/^\/messages-ws/, '/ws')
+
+/**
+ * Dev-прокси на backend-сервисы.
+ *
+ * Браузер → /api/* (origin Vite) → proxy → backend в LAN/localhost
+ *
+ * .env.local пример:
+ *   VITE_API_HOST=192.168.1.50
+ *   VITE_FILES_URL=http://192.168.1.50:8086
+ *   VITE_HMR_HOST=0
+ */
+function proxyEntry(target, rewriteFrom, { ws = false } = {}) {
+  return {
+    target,
+    changeOrigin: true,
+    secure: false,
+    ws,
+    timeout: 60_000,
+    proxyTimeout: 60_000,
+    rewrite: rewriteFrom
+      ? (path) => path.replace(rewriteFrom, '')
+      : undefined,
+    configure: (proxy, options) => {
+      proxy.on('error', (err, req, res) => {
+        console.error(
+          `[vite proxy error] ${req?.method || '?'} ${req?.url || '?'} → ${options.target}:`,
+          err?.code || err?.message || err
+        )
+        // Если headers ещё не ушли — отдадим JSON вместо обрыва (меньше «NetworkError» в Firefox)
+        if (res && !res.headersSent && typeof res.writeHead === 'function') {
+          res.writeHead(502, { 'Content-Type': 'application/json' })
+          res.end(
+            JSON.stringify({
+              error: `proxy_error: cannot reach ${options.target}`,
+              code: err?.code || 'EPROXY',
+              path: req?.url || null
+            })
+          )
+        }
+      })
+      proxy.on('proxyReq', (proxyReq, req) => {
+        if (process.env.VITE_PROXY_DEBUG === '1') {
+          console.log(`[vite proxy] ${req.method} ${req.url} → ${options.target}${proxyReq.path}`)
+        }
+      })
+    }
+  }
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const host = (env.VITE_API_HOST || '127.0.0.1').replace(/\/$/, '')
+
+  const userUrl = env.VITE_USER_URL || `http://${host}:8081`
+  const messagesUrl = env.VITE_MESSAGES_URL || `http://${host}:8083`
+  const filesUrl = env.VITE_FILES_URL || `http://${host}:8086`
+  const stickersUrl = env.VITE_STICKERS_URL || `http://${host}:8087`
+  const messagesWsUrl = env.VITE_MESSAGES_WS_URL || `http://${host}:8085`
+
+  console.log('[vite] proxy targets:', {
+    user: userUrl,
+    messages: messagesUrl,
+    files: filesUrl,
+    stickers: stickersUrl,
+    messagesWs: messagesWsUrl
+  })
+
+  const hmrHost = env.VITE_HMR_HOST
+  const hmr =
+    hmrHost === '0' || hmrHost === 'false'
+      ? true
+      : {
+          protocol: 'ws',
+          host: hmrHost || 'localhost'
+        }
+
+  return {
+    plugins: [vue()],
+    server: {
+      host: true,
+      allowedHosts: true,
+      hmr,
+      proxy: {
+        '/api/user': proxyEntry(userUrl, /^\/api\/user/),
+        '/api/messages': proxyEntry(messagesUrl, /^\/api\/messages/),
+        '/api/files': proxyEntry(filesUrl, /^\/api\/files/),
+        '/api/stickers': proxyEntry(stickersUrl, /^\/api\/stickers/),
+        '/messages-ws': proxyEntry(messagesWsUrl, /^\/messages-ws/, { ws: true })
       }
     }
   }
