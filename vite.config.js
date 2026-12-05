@@ -67,14 +67,13 @@ export default defineConfig(({ mode }) => {
     messagesWs: messagesWsUrl
   })
 
+  // По умолчанию HMR сам берёт host страницы (нужно для доступа по LAN IP).
+  // Явно: VITE_HMR_HOST=192.168.0.110  или  VITE_HMR_HOST=localhost
   const hmrHost = env.VITE_HMR_HOST
-  const hmr =
-    hmrHost === '0' || hmrHost === 'false'
-      ? true
-      : {
-          protocol: 'ws',
-          host: hmrHost || 'localhost'
-        }
+  let hmr = true
+  if (hmrHost && hmrHost !== '0' && hmrHost !== 'false' && hmrHost !== 'auto') {
+    hmr = { protocol: 'ws', host: hmrHost }
+  }
 
   return {
     plugins: [vue()],
