@@ -1,6 +1,10 @@
 /**
  * UUID v4 helper with fallback for non-secure contexts
  * (HTTP on LAN IP, older browsers) where crypto.randomUUID is missing.
+ *
+ * Native crypto.randomUUID is captured once at module load. After the polyfill
+ * assigns itself to crypto.randomUUID, we must NOT call crypto.randomUUID()
+ * from inside randomUUID() — that caused "too much recursion".
  */
 
 function bytesToUuid(bytes) {
@@ -18,25 +22,28 @@ function bytesToUuid(bytes) {
   )
 }
 
-/**
- * @returns {string} RFC 4122 version 4 UUID
- */
-export function randomUUID() {
-  // Secure context + modern browsers
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
+/** Native implementation captured once at module load (before any polyfill). */
+const nativeRandomUUID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID.bind(crypto)
+    : null
 
-  // crypto.getRandomValues is more widely available (still needs secure context in some browsers)
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+function uuidFromGetRandomValues() {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    return null
+  }
+  try {
     const bytes = new Uint8Array(16)
     crypto.getRandomValues(bytes)
     bytes[6] = (bytes[6] & 0x0f) | 0x40 // version 4
     bytes[8] = (bytes[8] & 0x3f) | 0x80 // variant 10
     return bytesToUuid(bytes)
+  } catch {
+    return null
   }
+}
 
-  // Last-resort Math.random fallback (not cryptographically strong, but keeps the app usable)
+function uuidFromMathRandom() {
   const bytes = new Uint8Array(16)
   for (let i = 0; i < 16; i++) bytes[i] = (Math.random() * 256) | 0
   bytes[6] = (bytes[6] & 0x0f) | 0x40
@@ -45,15 +52,34 @@ export function randomUUID() {
 }
 
 /**
+ * @returns {string} RFC 4122 version 4 UUID
+ */
+export function randomUUID() {
+  if (nativeRandomUUID) {
+    try {
+      return nativeRandomUUID()
+    } catch {
+      // Secure context required in some browsers — fall through
+    }
+  }
+
+  const fromGrv = uuidFromGetRandomValues()
+  if (fromGrv) return fromGrv
+
+  return uuidFromMathRandom()
+}
+
+/**
  * Install global polyfill: crypto.randomUUID when missing.
- * Safe to call multiple times.
+ * Safe to call multiple times. Does not wrap an already-native implementation.
  */
 export function polyfillRandomUUID() {
   if (typeof crypto === 'undefined') return
+  // Already have a real native implementation — leave it alone
+  if (nativeRandomUUID) return
   if (typeof crypto.randomUUID === 'function') return
 
   try {
-    // Some environments expose a non-writable crypto; fail quietly.
     crypto.randomUUID = randomUUID
   } catch {
     try {
