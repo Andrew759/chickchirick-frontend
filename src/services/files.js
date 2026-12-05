@@ -19,9 +19,33 @@ export function getFileUrl(fileUuid) {
   return `${FILES_PREFIX}/file/${encodeURIComponent(fileUuid)}`
 }
 
+function networkErrorMessage(err, url) {
+  const name = err?.name || ''
+  const msg = err?.message || String(err || '')
+  // Firefox: "NetworkError when attempting to fetch resource."
+  // Chrome: "Failed to fetch"
+  const isNetwork =
+    name === 'TypeError' ||
+    name === 'NetworkError' ||
+    /failed to fetch|networkerror|load failed|network request failed/i.test(msg)
+
+  if (!isNetwork) return msg || 'Upload failed'
+
+  return [
+    'Сеть: не удалось связаться с files-сервисом.',
+    `Запрос: ${url}`,
+    'Проверьте:',
+    '1) files-сервис запущен и слушает 0.0.0.0 (не только 127.0.0.1),',
+    '2) Vite прокси: VITE_API_HOST / VITE_FILES_URL указывает на этот хост,',
+    '3) с машины, где крутится Vite: curl -v "$VITE_FILES_URL/file/test",',
+    '4) firewall / другой порт.',
+    `(${msg})`
+  ].join(' ')
+}
+
 /**
  * Загрузить файл в файловый сервис под заданным UUID.
- * @param {string} fileUuid — клиентский UUID (crypto.randomUUID())
+ * @param {string} fileUuid — клиентский UUID (randomUUID())
  * @param {File|Blob} file
  * @returns {Promise<{ filename: string }>}
  */
@@ -41,20 +65,21 @@ export async function uploadFile(fileUuid, file) {
       body: form
     })
   } catch (err) {
-    const msg = err?.message || String(err)
     console.error('[files] upload network error', { url, err })
-    throw new Error(
-      `Сеть: не удалось связаться с files-сервисом (${url}). ` +
-      `Проверьте VITE_API_HOST/VITE_FILES_URL и что сервис слушает 0.0.0.0. (${msg})`
-    )
+    throw new Error(networkErrorMessage(err, url))
   }
 
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    const msg = data.error || data.errors?.[0]?.message || `Upload failed: ${res.status}`
+    const msg =
+      data.error ||
+      data.errors?.[0]?.message ||
+      `Upload failed: ${res.status} ${res.statusText || ''}`.trim()
+    // 502/504 almost always = vite proxy cannot reach backend
     if (res.status === 502 || res.status === 503 || res.status === 504) {
       throw new Error(
-        `${msg}. Vite-прокси не достучался до files-сервиса — проверьте, что он запущен и VITE_FILES_URL верный.`
+        `${msg}. Vite-прокси не достучался до files-сервиса. ` +
+          'Проверьте, что сервис запущен и VITE_FILES_URL / VITE_API_HOST верный.'
       )
     }
     throw new Error(msg)
@@ -72,10 +97,17 @@ export async function uploadFile(fileUuid, file) {
  */
 export async function deleteFile(fileUuid) {
   if (!fileUuid) return
-  const res = await fetch(`${FILES_PREFIX}/file/${encodeURIComponent(fileUuid)}`, {
-    method: 'DELETE',
-    credentials: 'include'
-  })
+  const url = `${FILES_PREFIX}/file/${encodeURIComponent(fileUuid)}`
+  let res
+  try {
+    res = await fetch(url, {
+      method: 'DELETE',
+      credentials: 'include'
+    })
+  } catch (err) {
+    console.error('[files] delete network error', { url, err })
+    throw new Error(networkErrorMessage(err, url))
+  }
   if (!res.ok && res.status !== 204) {
     const data = await res.json().catch(() => ({}))
     throw new Error(data.error || `Delete file failed: ${res.status}`)
@@ -91,124 +123,64 @@ export async function linkFileToMessage(messageId, fileUuid) {
   const id = Number(messageId)
   if (!id || !fileUuid) return
 
-  const res = await fetch('/api/messages/file', {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message_id: id,
-      file_uuid: fileUuid
+  try {
+    const res = await fetch('/api/messages/file', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message_id: id,
+        file_uuid: fileUuid
+      })
     })
-  })
-
-  if (!res.ok) {
-    // не критично для UI — файл уже в files-сервисе и маркер в тексте
-    console.warn('linkFileToMessage failed', res.status)
+    if (!res.ok) {
+      console.warn('linkFileToMessage failed', res.status)
+    }
+  } catch (err) {
+    console.warn('linkFileToMessage network error', err)
   }
 }
 
-/** Расширения, которые показываем как картинку */
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
-
-/** Расширения видео */
-const VIDEO_EXT = /\.(mp4|webm|mov|m4v|avi|mkv|ogv|3gp)$/i
-
-/** Расширения аудио */
-const AUDIO_EXT = /\.(mp3|ogg|oga|opus|wav|m4a|aac|flac|webm)$/i
-
-/** Имена голосовых сообщений, записанных прямо в мессенджере */
-const VOICE_EXT = /^voice-message-[^/\\]+\.(webm|ogg|mp3|m4a|wav)$/i
-
 /**
- * @param {string} [filename]
- * @returns {boolean}
+ * Проверка доступности files через тот же origin/прокси, что и upload.
+ * @returns {Promise<{ ok: boolean, status?: number, error?: string }>}
  */
+export async function pingFiles() {
+  const url = `${FILES_PREFIX}/`
+  try {
+    const res = await fetch(url, { method: 'GET', credentials: 'include' })
+    return { ok: res.ok || res.status === 404 || res.status === 405, status: res.status }
+  } catch (err) {
+    return { ok: false, error: networkErrorMessage(err, url) }
+  }
+}
+
+/** Расширения / эвристики типов файлов */
 export function isImageFilename(filename) {
-  return IMAGE_EXT.test(filename || '')
+  return /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|avif)$/i.test(String(filename || ''))
 }
 
-/**
- * @param {string} [filename]
- * @returns {boolean}
- */
 export function isAudioFilename(filename) {
-  return AUDIO_EXT.test(filename || '')
+  return /\.(mp3|ogg|wav|m4a|aac|flac|opus|webm)$/i.test(String(filename || ''))
 }
 
-/**
- * @param {string} [filename]
- * @returns {boolean}
- */
 export function isVideoFilename(filename) {
-  return VIDEO_EXT.test(filename || '')
+  return /\.(mp4|webm|mov|m4v|mkv|avi)$/i.test(String(filename || ''))
 }
 
-/**
- * @param {string} [filename]
- * @returns {boolean}
- */
 export function isVoiceFilename(filename) {
-  return VOICE_EXT.test(filename || '')
+  return /^voice-|^audio-message-|\.ogg$/i.test(String(filename || ''))
 }
 
 /**
- * Определяет тип файла по имени или MIME.
  * @param {{ fileName?: string, contentType?: string }} meta
- * @returns {'image'|'video'|'audio'|'file'}
+ * @returns {'image'|'audio'|'video'|'file'}
  */
 export function detectMediaKind(meta = {}) {
   const name = meta.fileName || ''
-  const ct = (meta.contentType || '').toLowerCase()
-  // MIME от files-сервиса имеет приоритет над расширением. Это важно для
-  // WebM: один и тот же .webm может быть как аудио, так и видео.
-  if (ct.startsWith('image/')) return 'image'
-  if (ct.startsWith('video/')) return 'video'
-  if (ct.startsWith('audio/')) return 'audio'
-
-  // Встроенные голосовые сообщения всегда считаем аудио.
-  if (isVoiceFilename(name)) return 'audio'
-  if (isImageFilename(name)) return 'image'
-
-  // При отсутствии MIME отдаём .webm в аудио-ветку, чтобы профиль не
-  // терял музыку из-за конфликта AUDIO_EXT/VIDEO_EXT. Для видео WebM
-  // нормальный content-type video/webm придёт из files-сервиса.
-  if (isAudioFilename(name)) return 'audio'
-  if (isVideoFilename(name)) return 'video'
+  const type = String(meta.contentType || '').toLowerCase()
+  if (type.startsWith('image/') || isImageFilename(name)) return 'image'
+  if (type.startsWith('audio/') || isAudioFilename(name)) return 'audio'
+  if (type.startsWith('video/') || isVideoFilename(name)) return 'video'
   return 'file'
-}
-
-/**
- * HEAD/GET метаданные файла (Content-Type, имя из Content-Disposition).
- * @param {string} fileUuid
- * @returns {Promise<{ contentType: string, fileName: string }>}
- */
-export async function probeFileMeta(fileUuid) {
-  if (!fileUuid) return { contentType: '', fileName: '' }
-  try {
-    let res = await fetch(getFileUrl(fileUuid), {
-      method: 'HEAD',
-      credentials: 'include'
-    })
-    if (!res.ok || res.status === 405) {
-      res = await fetch(getFileUrl(fileUuid), {
-        method: 'GET',
-        credentials: 'include',
-        headers: { Range: 'bytes=0-0' }
-      })
-    }
-    const contentType = res.headers.get('content-type') || ''
-    const cd = res.headers.get('content-disposition') || ''
-    let fileName = ''
-    const m = /filename\*?=(?:UTF-8''|")?([^\";]+)/i.exec(cd)
-    if (m) {
-      try {
-        fileName = decodeURIComponent(m[1].replace(/"/g, '').trim())
-      } catch {
-        fileName = m[1].replace(/"/g, '').trim()
-      }
-    }
-    return { contentType, fileName }
-  } catch {
-    return { contentType: '', fileName: '' }
-  }
 }

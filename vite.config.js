@@ -19,6 +19,10 @@ function proxyEntry(target, rewriteFrom, { ws = false } = {}) {
     ws,
     timeout: 60_000,
     proxyTimeout: 60_000,
+    // Не переписываем Domain у Set-Cookie с backend — браузер ходит только на origin Vite.
+    cookieDomainRewrite: '',
+    // Явно тащим Cookie на backend (auth access_token).
+    headers: {},
     rewrite: rewriteFrom
       ? (path) => path.replace(rewriteFrom, '')
       : undefined,
@@ -41,8 +45,15 @@ function proxyEntry(target, rewriteFrom, { ws = false } = {}) {
         }
       })
       proxy.on('proxyReq', (proxyReq, req) => {
+        // cookie с браузера → backend (логин / access_token)
+        if (req.headers.cookie) {
+          proxyReq.setHeader('cookie', req.headers.cookie)
+        }
         if (process.env.VITE_PROXY_DEBUG === '1') {
-          console.log(`[vite proxy] ${req.method} ${req.url} → ${options.target}${proxyReq.path}`)
+          const hasCookie = Boolean(req.headers.cookie)
+          console.log(
+            `[vite proxy] ${req.method} ${req.url} → ${options.target}${proxyReq.path} cookie=${hasCookie}`
+          )
         }
       })
     }
