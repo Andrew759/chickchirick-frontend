@@ -21,7 +21,7 @@ export function getFileUrl(fileUuid) {
 
 /**
  * Загрузить файл в файловый сервис под заданным UUID.
- * @param {string} fileUuid — клиентский UUID (crypto.randomUUID())
+ * @param {string} fileUuid — клиентский UUID (randomUUID())
  * @param {File|Blob} file
  * @returns {Promise<{ filename: string }>}
  */

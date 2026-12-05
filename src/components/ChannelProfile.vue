@@ -309,6 +309,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useChatStore } from '../stores/chat'
 import { getFileUrl, uploadFile, deleteFile, isAudioFilename } from '../services/files'
 import { searchUsers, resolveMessagesIdByUuid, resolveChatUsers } from '../services/users'
+import { randomUUID } from '../services/uuid'
 import {
   getChannel,
   updateChannel,
@@ -706,7 +707,7 @@ async function onMusicSelected(e) {
           continue
         }
       }
-      const fileUuid = crypto.randomUUID()
+      const fileUuid = randomUUID()
       await uploadFile(fileUuid, file)
       const track = { fileUuid, fileName: file.name || 'Трек', kind: 'audio' }
       try {
@@ -828,7 +829,7 @@ async function onAvatarFile(e) {
   saving.value = true
   saveError.value = ''
   try {
-    const fileUuid = crypto.randomUUID()
+    const fileUuid = randomUUID()
     await uploadFile(fileUuid, file)
     const ch = await updateChannel(channelUuid.value, { avatar_file_uuid: fileUuid })
     channelData.value = { ...channelData.value, ...ch }

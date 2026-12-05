@@ -1,3 +1,6 @@
+import { polyfillRandomUUID } from './services/uuid'
+polyfillRandomUUID()
+
 import './style.css'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'

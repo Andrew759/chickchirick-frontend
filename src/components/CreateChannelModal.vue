@@ -129,6 +129,7 @@ import {
 import { createChannelKey, buildChannelKeyDistributionMessage } from '../services/crypto'
 import { useChatStore } from '../stores/chat'
 import { uploadFile } from '../services/files'
+import { randomUUID } from '../services/uuid'
 
 /** Локально — не зависит от экспорта из channels.js */
 
@@ -224,7 +225,7 @@ async function submit() {
   try {
     let avatarUuid = null
     if (avatarFile.value) {
-      avatarUuid = crypto.randomUUID()
+      avatarUuid = randomUUID()
       await uploadFile(avatarUuid, avatarFile.value)
     }
 

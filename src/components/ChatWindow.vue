@@ -148,6 +148,7 @@ import { fetchPins, pinMessage, unpinMessage } from '../services/pins'
 import { resolveChatUsers } from '../services/users'
 import { uploadFile, linkFileToMessage, getFileUrl } from '../services/files'
 import { buildFileMessageText } from '../services/fileMarker'
+import { randomUUID } from '../services/uuid'
 import {
   canEncryptFor,
   encryptForPeer,
@@ -788,7 +789,7 @@ async function handleSend(payload) {
   }
 
   // 1) UUID → upload в files-сервис
-  const fileUuid = crypto.randomUUID()
+  const fileUuid = randomUUID()
   try {
     await uploadFile(fileUuid, file)
   } catch (e) {

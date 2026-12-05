@@ -106,6 +106,7 @@ import { createGroup, listGroupMembers, sendGroupMessage } from '../services/gro
 import { createGroupKey, buildGroupKeyDistributionMessage } from '../services/crypto'
 import { useChatStore } from '../stores/chat'
 import { uploadFile } from '../services/files'
+import { randomUUID } from '../services/uuid'
 
 const emit = defineEmits(['close', 'created'])
 const store = useChatStore()
@@ -194,7 +195,7 @@ async function submit() {
   try {
     let avatarUuid = null
     if (avatarFile.value) {
-      avatarUuid = crypto.randomUUID()
+      avatarUuid = randomUUID()
       await uploadFile(avatarUuid, avatarFile.value)
     }
 

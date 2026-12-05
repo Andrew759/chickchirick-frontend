@@ -212,6 +212,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { getFileUrl, uploadFile } from '../services/files'
 import { getAllEmojis } from '../services/emojis'
+import { randomUUID } from '../services/uuid'
 import { useChatStore } from '../stores/chat'
 import {
   fetchStickerPacks,
@@ -427,7 +428,7 @@ async function submitPack() {
   try {
     let imageUuid = ''
     if (coverFile.value) {
-      imageUuid = crypto.randomUUID()
+      imageUuid = randomUUID()
       await uploadFile(imageUuid, coverFile.value)
     }
     const pack = await createPack({
@@ -485,7 +486,7 @@ async function onChangeCover(e) {
   coverUpdating.value = true
   status.value = ''
   try {
-    const imageUuid = crypto.randomUUID()
+    const imageUuid = randomUUID()
     await uploadFile(imageUuid, file)
     const updated = await updatePack(currentPack.value.id, { image_uuid: imageUuid })
     currentPack.value = { ...currentPack.value, ...(updated || {}), image_uuid: imageUuid }
@@ -514,7 +515,7 @@ async function onAddStickers(e) {
     for (let i = 0; i < files.length; i++) {
       status.value = `${i + 1}/${files.length}`
       const file = files[i]
-      const imageUuid = crypto.randomUUID()
+      const imageUuid = randomUUID()
       await uploadFile(imageUuid, file)
       const base = (file.name || 'sticker').replace(/\.[^.]+$/, '')
       const item = await createSticker(currentPack.value.id, {
@@ -587,7 +588,7 @@ async function saveAudio() {
   audioSaving.value = true
   status.value = ''
   try {
-    const audioUuid = crypto.randomUUID()
+    const audioUuid = randomUUID()
     await uploadFile(audioUuid, audioFile.value)
     await updateSticker(audioEdit.value.id, { audio_uuid: audioUuid })
     packStickers.value = packStickers.value.map((s) =>

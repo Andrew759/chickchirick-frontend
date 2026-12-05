@@ -245,6 +245,7 @@ import { computed, ref, watch } from 'vue'
 import { getFileUrl, uploadFile, deleteFile, isAudioFilename } from '../services/files'
 import { getGroup, listGroupMembers, updateGroup, addGroupMembers, deleteGroup } from '../services/groups'
 import { resolveChatUsers, searchUsers, resolveMessagesIdByUuid } from '../services/users'
+import { randomUUID } from '../services/uuid'
 import { useChatStore } from '../stores/chat'
 import { usePlayerStore } from '../stores/player'
 import PhotoViewer from './PhotoViewer.vue'
@@ -596,7 +597,7 @@ async function onMusicSelected(e) {
           continue
         }
       }
-      const fileUuid = crypto.randomUUID()
+      const fileUuid = randomUUID()
       await uploadFile(fileUuid, file)
       tracks.value = [
         ...tracks.value,
@@ -740,7 +741,7 @@ async function onAvatarFile(e) {
   saving.value = true
   saveError.value = ''
   try {
-    const fileUuid = crypto.randomUUID()
+    const fileUuid = randomUUID()
     await uploadFile(fileUuid, file)
     const updated = await updateGroup(uuid, { avatar_file_uuid: fileUuid })
     groupData.value = { ...groupData.value, ...updated }
