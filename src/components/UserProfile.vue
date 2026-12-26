@@ -215,20 +215,9 @@
             <span>Тёмная</span>
             <span v-if="themePref === 'dark'" class="theme-check">✓</span>
           </button>
-          <button
-            type="button"
-            class="theme-card"
-            :class="{ selected: themePref === 'glass' }"
-            @click="setTheme('glass')"
-          >
-            <span class="theme-preview glass-preview">✧</span>
-            <span>Liquid Glass</span>
-            <span v-if="themePref === 'glass'" class="theme-check">✓</span>
-          </button>
         </div>
         <p class="theme-help">
           <template v-if="themePref === 'system'"> Сейчас: {{ theme === 'dark' ? 'тёмная' : 'светлая' }}.</template>
-          <template v-else-if="themePref === 'glass'"> Полупрозрачные панели, размытие и блики в духе Apple.</template>
         </p>
       </div>
 
@@ -278,7 +267,7 @@ const isLoading = ref(true)
 const error = ref(null)
 const isLoggingOut = ref(false)
 
-/** @type {import('vue').Ref<'light'|'dark'|'glass'|'system'>} */
+/** @type {import('vue').Ref<'light'|'dark'|'system'>} */
 const themePref = ref(getThemePreference())
 /** фактически применённая тема */
 const theme = ref(resolveTheme(themePref.value))
