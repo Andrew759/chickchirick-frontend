@@ -105,7 +105,7 @@
         v-model="searchQuery"
         type="text"
         class="search-input"
-        placeholder="Поиск"
+        :placeholder="chatFilter === 'channel' ? 'Поиск каналов' : 'Поиск'"
         autocomplete="off"
         @focus="searchFocused = true"
         @blur="onSearchBlur"
@@ -246,7 +246,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useChatStore, formatMessageTime } from '../stores/chat'
 import { getFileUrl } from '../services/files'
 import { parseFileMessageText, parseForwardMessageText } from '../services/fileMarker'
@@ -316,11 +316,18 @@ const searchError = ref('')
 const searchSearched = ref(false)
 const searchInputEl = ref(null)
 let searchDebounce = null
+let searchVersion = 0
+
+watch(chatFilter, onSearchInput)
+onBeforeUnmount(() => { clearTimeout(searchDebounce); searchVersion++ })
 
 const searchActive = computed(() => searchQuery.value.trim().length > 0)
 
 function onSearchInput() {
   clearTimeout(searchDebounce)
+  const version = ++searchVersion
+  searchResults.value = []
+  channelSearchResults.value = []
   searchError.value = ''
   const q = searchQuery.value.trim()
   if (q.length < 2) {
@@ -331,29 +338,31 @@ function onSearchInput() {
     return
   }
   searchLoading.value = true
-  searchDebounce = setTimeout(() => doSearch(q), 300)
+  searchDebounce = setTimeout(() => doSearch(q, version, chatFilter.value), 300)
 }
 
-async function doSearch(q) {
+async function doSearch(q, version, filter) {
   searchLoading.value = true
   searchError.value = ''
   const needle = q.toLowerCase().replace(/^@+/, '').trim()
   try {
     const [users, publicRaw] = await Promise.all([
-      searchUsers(q).catch((e) => {
+      filter === 'channel' ? Promise.resolve([]) : searchUsers(q).catch((e) => {
         console.warn('user search', e)
         return []
       }),
       listPublicChannels({ q: needle, limit: 20 }).catch((e) => {
+        if (filter === 'channel') throw e
         console.warn('channel search', e)
         return []
       })
     ])
+    if (version !== searchVersion) return
     searchResults.value = Array.isArray(users) ? users : []
 
     // Локальные каналы по title
     const localCh = (store.chats || [])
-      .filter((c) => c.isChannel || c.type === 'channel' || String(c.id || '').startsWith('channel:'))
+      .filter((c) => chatKind(c) === 'channel')
       .filter((c) => String(c.name || c.title || '').toLowerCase().includes(needle))
       .map((c) => ({
         channel_uuid: c.channelId || String(c.id || '').replace(/^channel:/, ''),
@@ -381,16 +390,18 @@ async function doSearch(q) {
     channelSearchResults.value = [...map.values()]
     searchSearched.value = true
   } catch (e) {
+    if (version !== searchVersion) return
     searchError.value = e.message || 'Ошибка поиска'
     searchResults.value = []
     channelSearchResults.value = []
     searchSearched.value = true
   } finally {
-    searchLoading.value = false
+    if (version === searchVersion) searchLoading.value = false
   }
 }
 
 function clearSearch() {
+  searchVersion++
   clearTimeout(searchDebounce)
   searchQuery.value = ''
   searchResults.value = []
